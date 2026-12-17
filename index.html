@@ -132,6 +132,12 @@
   footer p{font-family:var(--serif);font-style:italic;color:var(--muted);font-size:1.15rem}
   footer .sig{font-family:var(--script);font-size:2.6rem;color:var(--peach);margin-top:12px;font-style:normal}
 
+  #musicBtn{position:fixed;right:16px;bottom:16px;z-index:40;width:48px;height:48px;border-radius:50%;border:1px solid #f2b99f66;background:#17111acc;color:var(--peach);font-size:1.2rem;cursor:pointer;backdrop-filter:blur(6px);display:grid;place-items:center}
+  #musicBtn .bars{display:none;gap:3px;align-items:flex-end;height:16px}
+  #musicBtn .bars i{width:3px;background:var(--peach);border-radius:2px;animation:eq 1.1s ease-in-out infinite}
+  #musicBtn .bars i:nth-child(2){animation-delay:.3s} #musicBtn .bars i:nth-child(3){animation-delay:.6s}
+  @keyframes eq{0%,100%{height:4px}50%{height:16px}}
+  #musicBtn.on .bars{display:flex} #musicBtn.on .off{display:none}
   .reveal{opacity:0;transform:translateY(26px);transition:opacity .9s ease,transform .9s ease}
   .reveal.in{opacity:1;transform:none}
 
@@ -149,6 +155,7 @@
 <body class="locked">
 
 <div id="petals"></div>
+<button id="musicBtn" aria-label="Play music"><span class="bars"><i></i><i></i><i></i></span><span class="off">♪</span></button>
 
 <div id="intro">
   <div class="env"><div class="body"></div><div class="flap"></div><div class="seal">G</div></div>
@@ -160,7 +167,7 @@
 <section class="hero">
   <div class="wrap">
     <div class="txt">
-      <h1><small>17 December · it's your day</small>Happy Birthday, Gurpreet</h1>
+      <h1><small>18 December · it's your day</small>Happy Birthday, Gurpreet</h1>
       <div class="pun">Janamdin diyan lakh lakh vadhaiyaan 🌸</div>
       <p class="sub">We've known each other for only a few days, but I didn't want your birthday to pass with just a text. So here's a small page, made only for you.</p>
       <div class="hnote">
@@ -369,7 +376,81 @@
   document.getElementById('openBtn').onclick = () => {
     document.getElementById('intro').classList.add('gone'); document.body.classList.remove('locked');
     burst(60); setInterval(() => { if (document.querySelectorAll('.petal').length < 10) petal(); }, 2000);
+    Music.start();
   };
+
+  // ===== Soft background music (generated live, no file needed) =====
+  const Music = (() => {
+    let ctx, master, wet, dry, playing = false, nextBar = 0, bar = 0, timer;
+    const BAR = 4.2; // seconds per chord
+    const f = m => 440 * Math.pow(2, (m - 69) / 12);
+    // Cmaj7 → Am7 → Fmaj7 → G6 : warm, calm, romantic
+    const prog = [
+      { bass: 36, pad: [60, 64, 67, 71], arp: [72, 76, 79, 83, 79, 76] },
+      { bass: 33, pad: [57, 60, 64, 67], arp: [69, 72, 76, 79, 76, 72] },
+      { bass: 29, pad: [53, 57, 60, 64], arp: [69, 72, 77, 76, 72, 69] },
+      { bass: 31, pad: [55, 59, 62, 64], arp: [67, 71, 74, 76, 74, 71] }
+    ];
+    function reverb() {
+      const len = ctx.sampleRate * 3.2, buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6); }
+      const cv = ctx.createConvolver(); cv.buffer = buf; return cv;
+    }
+    function voice(freq, t, dur, type, peak, attack, cutoff) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+      o.type = type; o.frequency.value = freq; lp.type = 'lowpass'; lp.frequency.value = cutoff;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(lp).connect(g); g.connect(dry); g.connect(wet);
+      o.start(t); o.stop(t + dur + 0.1);
+    }
+    function scheduleBar(t, c) {
+      // soft pad
+      c.pad.forEach(n => { voice(f(n), t, BAR + 1.8, 'sine', 0.035, 1.4, 1400); voice(f(n) * 1.003, t, BAR + 1.8, 'triangle', 0.015, 1.6, 900); });
+      // gentle bass
+      voice(f(c.bass), t, BAR + 0.8, 'sine', 0.07, 0.3, 400);
+      // music-box / piano-like arpeggio
+      const step = BAR / 8;
+      c.arp.forEach((n, i) => {
+        if (bar % 2 === 1 && i === 5) return;
+        const tt = t + i * step * (i < 4 ? 1 : 1.15) + Math.random() * 0.02;
+        voice(f(n), tt, 2.6, 'triangle', 0.05, 0.012, 2600);
+        voice(f(n) * 2, tt, 1.2, 'sine', 0.012, 0.01, 4000);
+      });
+    }
+    function loop() {
+      while (nextBar < ctx.currentTime + 1.5) { scheduleBar(nextBar, prog[bar % prog.length]); nextBar += BAR; bar++; }
+    }
+    function start() {
+      try {
+        if (!ctx) {
+          ctx = new (window.AudioContext || window.webkitAudioContext)();
+          master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+          dry = ctx.createGain(); dry.gain.value = 0.7; dry.connect(master);
+          const rv = reverb(); wet = ctx.createGain(); wet.gain.value = 0.55; wet.connect(rv); rv.connect(master);
+        }
+        ctx.resume(); playing = true;
+        nextBar = Math.max(nextBar, ctx.currentTime + 0.1);
+        master.gain.cancelScheduledValues(ctx.currentTime);
+        master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
+        master.gain.linearRampToValueAtTime(0.9, ctx.currentTime + 3);
+        clearInterval(timer); timer = setInterval(loop, 250); loop();
+        btn.classList.add('on'); btn.setAttribute('aria-label', 'Pause music');
+      } catch (e) {}
+    }
+    function stop() {
+      if (!ctx) return; playing = false;
+      master.gain.cancelScheduledValues(ctx.currentTime);
+      master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
+      master.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.2);
+      setTimeout(() => { if (!playing) { clearInterval(timer); ctx.suspend(); } }, 1300);
+      btn.classList.remove('on'); btn.setAttribute('aria-label', 'Play music');
+    }
+    const btn = document.getElementById('musicBtn');
+    btn.onclick = () => playing ? stop() : start();
+    document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else if (playing) ctx.resume(); });
+    return { start };
+  })();
 
   // reveal on scroll
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), {threshold:.15});
